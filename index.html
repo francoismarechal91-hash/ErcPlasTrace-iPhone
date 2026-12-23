@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>ErcPlasTracé</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="ErcPlasTracé">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="theme-color" content="#e3e8ee">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" href="icone-192.png">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:#e3e8ee;color:#0f1722;font:17px/1.45 system-ui,sans-serif;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom))}
+main{width:min(100%,24rem);text-align:center}img{width:96px;border-radius:22px;box-shadow:0 8px 24px rgba(16,24,40,.16)}
+h1{font-size:28px;line-height:1.1;letter-spacing:-.02em;margin:18px 0 6px}p{margin:0 0 20px;color:#2f3c4b}
+form{display:grid;gap:12px}input,button{font:inherit;width:100%;min-height:54px;border-radius:16px}
+input{border:1.5px solid #8f9cab;background:#fff;color:#0f1722;padding:0 14px;text-align:center;font-weight:600;letter-spacing:.03em}
+input:focus{outline:3px solid #9cc4ea;border-color:#0a58a8}button{border:0;background:#0a58a8;color:#fff;font-weight:700}button:disabled{opacity:.55}
+#etat{min-height:3em;margin:14px 0 0;color:#a3170d;font-weight:600}
+</style></head><body>
+<main><img src="icone-192.png" alt=""><h1>ErcPlasTracé</h1><p id="info">Ouverture…</p>
+<form id="f" hidden><input id="code" aria-label="Code" placeholder="Ton code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"><button id="ok">Ouvrir</button></form><p id="etat" role="status"></p></main>
+<script>
+/* L'app est dans app.bin, chiffrée. Le code ouvre une clé privée ; la clé (jamais le code) reste dans ce téléphone, non exportable. */
+(async () => {
+  const V = {"id": "73971de207f8", "sel": "OVwe5mgdJukTVCeh0zUS3Q==", "iv": "Lsnd/w1GtnRHhUDg", "tours": 600000, "cle": "Et4ocdCjxKY1jhXck/bcQcFsZHkSrv6YNmnYtfOTYQExHspkMSStlhlH9Ot965mEAWkvYYaiNvjO07e/Jnu8IDQ2YY+yT8ZtuAYrmh2dibUpakivBAC2+4ARJseFWw0/pnP86bnJFEwReF5ovdA2HLK4TRDKZfICZcO+wI0Z8m+TH50fiATuXka7PjxUKiC67/4MmCixRRXIeA=="}, $ = i => document.getElementById(i), b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), S = crypto.subtle;
+  const base = (mode, f) => new Promise((ok, ko) => { const o = indexedDB.open('ercplastrace-cle', 1); o.onupgradeneeded = () => o.result.createObjectStore('c'); o.onerror = () => ko(o.error); o.onsuccess = () => { const r = f(o.result.transaction('c', mode).objectStore('c')); r.onsuccess = () => { ok(r.result); o.result.close(); }; r.onerror = () => { ko(r.error); o.result.close(); }; }; });
+  const paquet = fetch('app.bin').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }); paquet.catch(() => {});
+  async function cleDuCode(code) {
+    const m = await S.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+    const k = await S.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b(V.sel), iterations: V.tours }, m, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    return S.importKey('pkcs8', await S.decrypt({ name: 'AES-GCM', iv: b(V.iv) }, k, b(V.cle)), { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  }
+  async function ouvrir(priv) {
+    const d = new Uint8Array(await paquet), pub = await S.importKey('raw', d.slice(0, 65), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const sec = await S.importKey('raw', await S.deriveBits({ name: 'ECDH', public: pub }, priv, 256), 'HKDF', false, ['deriveKey']);
+    const k = await S.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: d.slice(0, 65), info: new TextEncoder().encode('ercplastrace-app') }, sec, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const clair = await S.decrypt({ name: 'AES-GCM', iv: d.slice(65, 77) }, k, d.slice(77));
+    const html = await new Response(new Blob([clair]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    document.open(); document.write(html); document.close();
+  }
+  const RATE = 'L’app n’a pas pu se charger. Vérifie ta connexion, puis rouvre-la.';
+  let k = null; try { k = await base('readonly', s => s.get(V.id)); } catch (e) { /* stockage refusé : le code sera redemandé */ }
+  if (k) { try { await ouvrir(k); return; } catch (e) { $('etat').textContent = RATE; return; } }
+  const seul = navigator.standalone || matchMedia('(display-mode: standalone)').matches, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (ios && !seul) $('info').textContent = 'Installe d’abord l’app : touche Partager, puis « Sur l’écran d’accueil ». Tu taperas ton code dans l’app installée.';
+  else $('info').textContent = 'Tape ton code. Il ne sera demandé qu’une fois sur ce téléphone.';
+  $('f').hidden = false;
+  $('f').addEventListener('submit', async e => {
+    e.preventDefault(); $('ok').disabled = true; $('etat').textContent = '';
+    try { await paquet; } catch (x) { $('etat').textContent = RATE; $('ok').disabled = false; return; }
+    try { k = await cleDuCode($('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '')); } catch (x) { $('etat').textContent = 'Ce n’est pas le bon code.'; $('ok').disabled = false; return; }
+    try { await base('readwrite', s => s.put(k, V.id)); } catch (x) { /* pas gardé : redemandé la prochaine fois */ }
+    try { await ouvrir(k); } catch (x) { $('etat').textContent = RATE; $('ok').disabled = false; }
+  });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script></body></html>
